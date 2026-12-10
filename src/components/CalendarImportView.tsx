@@ -143,6 +143,7 @@ export const CalendarImportView: React.FC<CalendarImportViewProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [lastFile, setLastFile] = useState<File | null>(null);
   const [previewData, setPreviewData] = useState<ParsedCalendarResponse | null>(
     null
   );
@@ -173,7 +174,28 @@ export const CalendarImportView: React.FC<CalendarImportViewProps> = ({
       );
   }, [events, searchQuery]);
 
+  const parseApiResponse = async (res: Response) => {
+    const raw = await res.text();
+    let payload: { error?: string } & Partial<ParsedCalendarResponse> = {};
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      if (!res.ok) {
+        throw new Error(
+          `El servidor respondió con estado ${res.status}. Intentá nuevamente en unos segundos.`
+        );
+      }
+    }
+    if (!res.ok) {
+      throw new Error(
+        payload.error || `Error (${res.status}) al procesar el archivo.`
+      );
+    }
+    return payload as ParsedCalendarResponse;
+  };
+
   const handleFileProcess = async (file: File) => {
+    setLastFile(file);
     setParseError(null);
     setPreviewData(null);
     setIsParsing(true);
@@ -218,12 +240,7 @@ export const CalendarImportView: React.FC<CalendarImportViewProps> = ({
           }),
         });
 
-        const payload = await res.json();
-        if (!res.ok) {
-          throw new Error(payload.error || "No se pudo analizar la planilla.");
-        }
-
-        const parsed = payload as ParsedCalendarResponse;
+        const parsed = await parseApiResponse(res);
         setPreviewData(parsed);
         setSelectedEventIndexes(
           new Set((parsed.events || []).map((_, idx) => idx))
@@ -255,14 +272,7 @@ export const CalendarImportView: React.FC<CalendarImportViewProps> = ({
           }),
         });
 
-        const payload = await res.json();
-        if (!res.ok) {
-          throw new Error(
-            payload.error || "Error al procesar el archivo PDF/imagen."
-          );
-        }
-
-        const parsed = payload as ParsedCalendarResponse;
+        const parsed = await parseApiResponse(res);
         setPreviewData(parsed);
         setSelectedEventIndexes(
           new Set((parsed.events || []).map((_, idx) => idx))
@@ -413,9 +423,21 @@ export const CalendarImportView: React.FC<CalendarImportViewProps> = ({
         </div>
 
         {parseError && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{parseError}</span>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{parseError}</span>
+            </div>
+            {lastFile && (
+              <button
+                type="button"
+                disabled={isParsing}
+                onClick={() => handleFileProcess(lastFile)}
+                className="min-h-[32px] rounded-lg border border-rose-300 bg-white px-3 font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200"
+              >
+                Reintentar ({lastFile.name})
+              </button>
+            )}
           </div>
         )}
       </div>
