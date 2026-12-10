@@ -1,0 +1,6 @@
+{
+  "name": "CicloHábil",
+  "description": "App y widget escolar centrado en días hábiles de lunes a viernes, carga desde PDF o planilla de cálculo, contador de días hábiles y planificación de cursados por horas diarias.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
