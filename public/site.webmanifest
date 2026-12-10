@@ -1,0 +1,20 @@
+{
+  "name": "CicloHábil — Planificador Escolar",
+  "short_name": "CicloHábil",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B2D5B",
+  "icons": [
+    {
+      "src": "/icons/ciclohabil-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/ciclohabil-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

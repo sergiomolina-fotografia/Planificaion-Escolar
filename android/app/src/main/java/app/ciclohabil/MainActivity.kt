@@ -41,8 +41,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
-                    primary = Color(0xFF2563EB),
-                    secondary = Color(0xFF0D9488)
+                    primary = Color(0xFF0B2D5B),
+                    secondary = Color(0xFF00B894)
                 )
             ) {
                 CicloHabilApp()
