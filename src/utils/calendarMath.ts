@@ -147,6 +147,51 @@ export function formatDisplayDate(dateStr: string): string {
   return `${day} ${month} ${year}`;
 }
 
+export function formatDdMmYyyy(dateStr: string): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return "—";
+  const [y, m, d] = dateStr.split("-");
+  return `${d}-${m}-${y}`;
+}
+
+export function parseDdMmYyyyToIso(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  let year: number;
+  let month: number;
+  let day: number;
+
+  const dmy = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  const ymd = trimmed.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+
+  if (dmy) {
+    day = Number(dmy[1]);
+    month = Number(dmy[2]);
+    year = Number(dmy[3]);
+  } else if (ymd) {
+    year = Number(ymd[1]);
+    month = Number(ymd[2]);
+    day = Number(ymd[3]);
+  } else {
+    return null;
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1900 || year > 2100) {
+    return null;
+  }
+
+  const probe = new Date(year, month - 1, day);
+  if (
+    probe.getFullYear() !== year ||
+    probe.getMonth() !== month - 1 ||
+    probe.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return formatDateStr(probe);
+}
+
 export function formatShortDayMonth(dateStr: string): string {
   if (!dateStr) return "—";
   const d = parseDateStr(dateStr);
@@ -238,6 +283,7 @@ export interface BusinessDayRangeStats {
   totalCalendarDays: number;
   weekendDays: number;
   blockedDaysCount: number;
+  skippedOtherCourseDaysCount: number;
   blockedEventsList: { date: string; title: string; category: DayEventCategory }[];
   classDates: string[];
 }
@@ -246,7 +292,8 @@ export function countBusinessDaysInRange(
   startStr: string,
   endStr: string,
   dayMap: Map<string, DayMapEntry>,
-  allowedWeekdays: number[] = [1, 2, 3, 4, 5]
+  allowedWeekdays: number[] = [1, 2, 3, 4, 5],
+  occupiedDates?: Set<string>
 ): BusinessDayRangeStats {
   if (!startStr || !endStr) {
     return {
@@ -254,6 +301,7 @@ export function countBusinessDaysInRange(
       totalCalendarDays: 0,
       weekendDays: 0,
       blockedDaysCount: 0,
+      skippedOtherCourseDaysCount: 0,
       blockedEventsList: [],
       classDates: [],
     };
@@ -267,6 +315,7 @@ export function countBusinessDaysInRange(
       totalCalendarDays: 0,
       weekendDays: 0,
       blockedDaysCount: 0,
+      skippedOtherCourseDaysCount: 0,
       blockedEventsList: [],
       classDates: [],
     };
@@ -276,6 +325,7 @@ export function countBusinessDaysInRange(
   let totalCalendarDays = 0;
   let weekendDays = 0;
   let blockedDaysCount = 0;
+  let skippedOtherCourseDaysCount = 0;
   const blockedEventsList: {
     date: string;
     title: string;
@@ -305,8 +355,12 @@ export function countBusinessDaysInRange(
         });
       }
     } else if (allowedWeekdays.includes(dow)) {
-      businessDays++;
-      classDates.push(dateKey);
+      if (occupiedDates?.has(dateKey)) {
+        skippedOtherCourseDaysCount++;
+      } else {
+        businessDays++;
+        classDates.push(dateKey);
+      }
     }
 
     cursor.setDate(cursor.getDate() + 1);
@@ -318,6 +372,7 @@ export function countBusinessDaysInRange(
     totalCalendarDays,
     weekendDays,
     blockedDaysCount,
+    skippedOtherCourseDaysCount,
     blockedEventsList,
     classDates,
   };
@@ -327,7 +382,8 @@ export function findNextBusinessDay(
   fromDateStr: string,
   dayMap: Map<string, DayMapEntry>,
   allowedWeekdays: number[] = [1, 2, 3, 4, 5],
-  skipDays = 0
+  skipDays = 0,
+  occupiedDates?: Set<string>
 ): string {
   const cursor = parseDateStr(fromDateStr);
   let skipped = 0;
@@ -337,7 +393,10 @@ export function findNextBusinessDay(
     const dow = cursor.getDay();
     const dateKey = formatDateStr(cursor);
     const entry = dayMap.get(dateKey);
-    const isValidDay = allowedWeekdays.includes(dow) && !entry?.isBlocked;
+    const isValidDay =
+      allowedWeekdays.includes(dow) &&
+      !entry?.isBlocked &&
+      !occupiedDates?.has(dateKey);
 
     if (isValidDay) {
       if (skipped >= skipDays) {
@@ -355,12 +414,14 @@ export function scheduleByBusinessDaysCount(
   startStr: string,
   requiredDays: number,
   dayMap: Map<string, DayMapEntry>,
-  allowedWeekdays: number[] = [1, 2, 3, 4, 5]
+  allowedWeekdays: number[] = [1, 2, 3, 4, 5],
+  occupiedDates?: Set<string>
 ): {
   effectiveStartDate: string;
   effectiveEndDate: string;
   classDates: string[];
   skippedHolidays: { date: string; title: string; category: DayEventCategory }[];
+  skippedOtherCourseDaysCount: number;
   nextSuggestedStartDate: string;
 } {
   const safeDays = Math.max(1, Math.round(requiredDays));
@@ -371,6 +432,7 @@ export function scheduleByBusinessDaysCount(
     title: string;
     category: DayEventCategory;
   }[] = [];
+  let skippedOtherCourseDaysCount = 0;
 
   let guard = 0;
   let started = false;
@@ -392,6 +454,8 @@ export function scheduleByBusinessDaysCount(
             });
           }
         }
+      } else if (occupiedDates?.has(dateKey)) {
+        skippedOtherCourseDaysCount++;
       } else {
         started = true;
         classDates.push(dateKey);
@@ -408,7 +472,8 @@ export function scheduleByBusinessDaysCount(
     addCalendarDays(effectiveEndDate, 1),
     dayMap,
     allowedWeekdays,
-    0
+    0,
+    occupiedDates
   );
 
   return {
@@ -416,6 +481,7 @@ export function scheduleByBusinessDaysCount(
     effectiveEndDate,
     classDates,
     skippedHolidays,
+    skippedOtherCourseDaysCount,
     nextSuggestedStartDate,
   };
 }
@@ -425,12 +491,15 @@ export function computeAllPeriods(
   dayMap: Map<string, DayMapEntry>
 ): ComputedCoursePeriod[] {
   const results: ComputedCoursePeriod[] = [];
+  const occupiedDates = new Set<string>();
 
   for (let i = 0; i < periods.length; i++) {
     const period = periods[i];
     const allowed =
       period.allowedWeekdays.length > 0 ? period.allowedWeekdays : [1, 2, 3, 4, 5];
     const dailyHours = Math.max(0.5, period.dailyHours || 3);
+    const respectOthers = period.avoidOtherCourses !== false;
+    const collisionSet = respectOthers ? occupiedDates : undefined;
 
     let anchorStart = period.startDate;
     if (i > 0 && period.chainFromPrevious) {
@@ -440,7 +509,8 @@ export function computeAllPeriods(
         dayAfterPrev,
         dayMap,
         allowed,
-        Math.max(0, period.gapBusinessDays || 0)
+        Math.max(0, period.gapBusinessDays || 0),
+        collisionSet
       );
     }
 
@@ -451,8 +521,11 @@ export function computeAllPeriods(
         anchorStart,
         neededDays,
         dayMap,
-        allowed
+        allowed,
+        collisionSet
       );
+
+      scheduled.classDates.forEach((d) => occupiedDates.add(d));
 
       results.push({
         ...period,
@@ -461,6 +534,7 @@ export function computeAllPeriods(
         businessDaysCount: scheduled.classDates.length,
         totalHoursScheduled: Number((scheduled.classDates.length * dailyHours).toFixed(1)),
         skippedHolidaysCount: scheduled.skippedHolidays.length,
+        skippedOtherCourseDaysCount: scheduled.skippedOtherCourseDaysCount,
         skippedHolidays: scheduled.skippedHolidays,
         classDates: scheduled.classDates,
         nextSuggestedStartDate: scheduled.nextSuggestedStartDate,
@@ -470,7 +544,13 @@ export function computeAllPeriods(
         period.fixedEndDate && period.fixedEndDate >= anchorStart
           ? period.fixedEndDate
           : anchorStart;
-      const stats = countBusinessDaysInRange(anchorStart, endDate, dayMap, allowed);
+      const stats = countBusinessDaysInRange(
+        anchorStart,
+        endDate,
+        dayMap,
+        allowed,
+        collisionSet
+      );
       const effectiveStartDate = stats.classDates[0] || anchorStart;
       const effectiveEndDate =
         stats.classDates[stats.classDates.length - 1] || endDate;
@@ -478,8 +558,11 @@ export function computeAllPeriods(
         addCalendarDays(effectiveEndDate, 1),
         dayMap,
         allowed,
-        0
+        0,
+        collisionSet
       );
+
+      stats.classDates.forEach((d) => occupiedDates.add(d));
 
       results.push({
         ...period,
@@ -488,6 +571,7 @@ export function computeAllPeriods(
         businessDaysCount: stats.businessDays,
         totalHoursScheduled: Number((stats.businessDays * dailyHours).toFixed(1)),
         skippedHolidaysCount: stats.blockedEventsList.length,
+        skippedOtherCourseDaysCount: stats.skippedOtherCourseDaysCount,
         skippedHolidays: stats.blockedEventsList,
         classDates: stats.classDates,
         nextSuggestedStartDate,

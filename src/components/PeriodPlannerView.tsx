@@ -506,6 +506,18 @@ export const PeriodPlannerView: React.FC<PeriodPlannerViewProps> = ({
 
                   {/* Computed Result Summary */}
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                      <input
+                        type="checkbox"
+                        checked={period.avoidOtherCourses !== false}
+                        onChange={(e) =>
+                          onUpdatePeriod(period.id, {
+                            avoidOtherCourses: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>Respetar otras cursadas</span>
+                    </label>
                     <div>
                       <span className="text-slate-500 dark:text-slate-400">
                         Cursado:{" "}
@@ -519,6 +531,11 @@ export const PeriodPlannerView: React.FC<PeriodPlannerViewProps> = ({
                       {period.businessDaysCount} días ·{" "}
                       {period.totalHoursScheduled} hs
                     </div>
+                    {period.skippedOtherCourseDaysCount > 0 && (
+                      <span className="font-medium text-blue-700 dark:text-blue-400">
+                        {period.skippedOtherCourseDaysCount} días de otra cursada sorteados
+                      </span>
+                    )}
                     {period.skippedHolidaysCount > 0 && (
                       <button
                         type="button"

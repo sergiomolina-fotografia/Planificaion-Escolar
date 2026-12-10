@@ -52,7 +52,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.ciclohabil.data.CalendarEvent
 import app.ciclohabil.data.ComputedCoursePeriod
+import app.ciclohabil.data.CoursePeriod
 import app.ciclohabil.data.DayEventCategory
+import app.ciclohabil.data.PeriodColorKey
+import app.ciclohabil.data.PeriodPlanMode
 import app.ciclohabil.domain.CalendarMath
 import app.ciclohabil.domain.DayMapEntry
 import java.time.DayOfWeek
@@ -63,12 +66,15 @@ import java.time.YearMonth
 fun CalendarScreen(
     calendarName: String,
     events: List<CalendarEvent>,
+    periods: List<CoursePeriod>,
     computedPeriods: List<ComputedCoursePeriod>,
-    onAddEvent: (CalendarEvent) -> Unit
+    onAddEvent: (CalendarEvent) -> Unit,
+    onAddPeriod: (CoursePeriod) -> Unit
 ) {
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddEventDialog by remember { mutableStateOf(false) }
+    var showAddCourseDialog by remember { mutableStateOf(false) }
 
     val dayMap = remember(events) { CalendarMath.buildBlockedDatesMap(events) }
     val today = remember { LocalDate.now() }
@@ -205,33 +211,21 @@ fun CalendarScreen(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = CalendarMath.formatDisplay(selIso),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        val statusLabel = when {
-                            selWeekend -> "Fin de semana (no hábil)"
-                            selEntry?.isBlocked == true -> "Día no hábil / clases suspendidas"
-                            else -> "Día hábil escolar (Lunes a Viernes)"
-                        }
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(onClick = { showAddDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Evento")
-                    }
+                Text(
+                    text = CalendarMath.formatDdMmYyyy(selectedDate),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                val statusLabel = when {
+                    selWeekend -> "Fin de semana (no hábil)"
+                    selEntry?.isBlocked == true -> "Día no hábil / clases suspendidas"
+                    else -> "Día hábil escolar (Lunes a Viernes)"
                 }
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 if (selEntry != null && selEntry.events.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -263,6 +257,31 @@ fun CalendarScreen(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!selWeekend) {
+                        Button(
+                            onClick = { showAddCourseDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text("Cursada")
+                        }
+                    }
+                    TextButton(
+                        onClick = { showAddEventDialog = true },
+                        modifier = if (selWeekend) Modifier.fillMaxWidth() else Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("Feriado / Evento")
+                    }
+                }
             }
         }
 
@@ -288,7 +307,7 @@ fun CalendarScreen(
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        text = "${cp.period.name}: ${CalendarMath.formatDisplay(cp.effectiveStartDate)} → ${CalendarMath.formatDisplay(cp.effectiveEndDate)}",
+                        text = "${cp.period.name}: ${CalendarMath.formatDdMmYyyy(cp.effectiveStartDate)} → ${CalendarMath.formatDdMmYyyy(cp.effectiveEndDate)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -296,13 +315,26 @@ fun CalendarScreen(
         }
     }
 
-    if (showAddDialog) {
+    if (showAddEventDialog) {
         AddQuickEventDialog(
-            initialDate = CalendarMath.formatIso(selectedDate),
-            onDismiss = { showAddDialog = false },
+            initialDateIso = CalendarMath.formatIso(selectedDate),
+            onDismiss = { showAddEventDialog = false },
             onSave = { ev ->
                 onAddEvent(ev)
-                showAddDialog = false
+                showAddEventDialog = false
+            }
+        )
+    }
+
+    if (showAddCourseDialog) {
+        AddQuickCourseDialog(
+            initialDateIso = CalendarMath.formatIso(selectedDate),
+            existingPeriods = periods,
+            events = events,
+            onDismiss = { showAddCourseDialog = false },
+            onSave = { period ->
+                onAddPeriod(period)
+                showAddCourseDialog = false
             }
         )
     }
@@ -372,7 +404,7 @@ private fun DayCell(
 
 @Composable
 private fun AddQuickEventDialog(
-    initialDate: String,
+    initialDateIso: String,
     onDismiss: () -> Unit,
     onSave: (CalendarEvent) -> Unit
 ) {
@@ -383,7 +415,7 @@ private fun AddQuickEventDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Agregar evento ($initialDate)") },
+        title = { Text("Agregar evento (${CalendarMath.formatDdMmYyyy(initialDateIso)})") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -396,7 +428,7 @@ private fun AddQuickEventDialog(
                 OutlinedTextField(
                     value = endDate,
                     onValueChange = { endDate = it },
-                    label = { Text("Fecha fin opcional (YYYY-MM-DD)") },
+                    label = { Text("Fecha fin opcional (DD-MM-AAAA)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -422,11 +454,12 @@ private fun AddQuickEventDialog(
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
+                        val parsedEnd = CalendarMath.parseDate(endDate)?.let { CalendarMath.formatIso(it) }
                         onSave(
                             CalendarEvent(
                                 id = "ev-${System.currentTimeMillis()}",
-                                date = initialDate,
-                                endDate = endDate.trim().takeIf { it.isNotBlank() },
+                                date = initialDateIso,
+                                endDate = parsedEnd,
                                 title = title.trim(),
                                 category = category,
                                 blocksClasses = blocksClasses
@@ -435,6 +468,158 @@ private fun AddQuickEventDialog(
                     }
                 }
             ) { Text("Guardar") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+@Composable
+private fun AddQuickCourseDialog(
+    initialDateIso: String,
+    existingPeriods: List<CoursePeriod>,
+    events: List<CalendarEvent>,
+    onDismiss: () -> Unit,
+    onSave: (CoursePeriod) -> Unit
+) {
+    var name by remember { mutableStateOf("Cursado ${existingPeriods.size + 1}") }
+    var startStr by remember { mutableStateOf(CalendarMath.formatDdMmYyyy(initialDateIso)) }
+    var endStr by remember { mutableStateOf(CalendarMath.formatDdMmYyyy(initialDateIso)) }
+    var mode by remember { mutableStateOf(PeriodPlanMode.BY_HOURS) }
+    var dailyHours by remember { mutableStateOf("3") }
+    var targetHours by remember { mutableStateOf("90") }
+    var color by remember { mutableStateOf(PeriodColorKey.entries[existingPeriods.size % PeriodColorKey.entries.size]) }
+    var avoidOthers by remember { mutableStateOf(true) }
+
+    val parsedStart = CalendarMath.parseDate(startStr)
+    val parsedEnd = CalendarMath.parseDate(endStr)
+    val draftPeriod = remember(name, startStr, endStr, mode, dailyHours, targetHours, color, avoidOthers) {
+        if (parsedStart == null || (mode == PeriodPlanMode.BY_DATES && parsedEnd == null)) null
+        else CoursePeriod(
+            id = "draft-${System.currentTimeMillis()}",
+            name = name.trim().ifBlank { "Cursado" },
+            color = color,
+            mode = mode,
+            startDate = CalendarMath.formatIso(parsedStart),
+            fixedEndDate = if (mode == PeriodPlanMode.BY_DATES && parsedEnd != null) CalendarMath.formatIso(parsedEnd) else null,
+            dailyHours = dailyHours.toDoubleOrNull()?.coerceAtLeast(0.5) ?: 3.0,
+            totalTargetHours = targetHours.toDoubleOrNull()?.coerceAtLeast(1.0) ?: 90.0,
+            avoidOtherCourses = avoidOthers
+        )
+    }
+
+    val previewComputed = remember(draftPeriod, existingPeriods, events) {
+        if (draftPeriod == null) null
+        else CalendarMath.computeAllPeriods(existingPeriods + draftPeriod, events).lastOrNull()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Agregar cursada desde calendario") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nombre de la cursada") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = startStr,
+                    onValueChange = { startStr = it },
+                    label = { Text("Fecha inicio (DD-MM-AAAA)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PeriodPlanMode.entries.forEach { m ->
+                        FilterChip(
+                            selected = mode == m,
+                            onClick = { mode = m },
+                            label = { Text(m.label) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = dailyHours,
+                    onValueChange = { dailyHours = it },
+                    label = { Text("Horas por día (ej: 3)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (mode == PeriodPlanMode.BY_HOURS) {
+                    OutlinedTextField(
+                        value = targetHours,
+                        onValueChange = { targetHours = it },
+                        label = { Text("Horas totales (ej: 90)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = endStr,
+                        onValueChange = { endStr = it },
+                        label = { Text("Fecha fin (DD-MM-AAAA)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = avoidOthers, onCheckedChange = { avoidOthers = it })
+                    Text("Respetar feriados y otras cursadas", style = MaterialTheme.typography.bodySmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PeriodColorKey.entries.forEach { c ->
+                        Box(
+                            modifier = Modifier
+                                .size(if (color == c) 28.dp else 22.dp)
+                                .clip(CircleShape)
+                                .background(c.composeColor)
+                                .clickable { color = c }
+                        )
+                    }
+                }
+                if (previewComputed != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "${CalendarMath.formatDdMmYyyy(previewComputed.effectiveStartDate)} → ${CalendarMath.formatDdMmYyyy(previewComputed.effectiveEndDate)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${previewComputed.businessDaysCount} días · ${previewComputed.totalHoursScheduled} hs" +
+                                    (if (previewComputed.skippedHolidays.isNotEmpty()) " · ${previewComputed.skippedHolidays.size} feriados sorteados" else "") +
+                                    (if (previewComputed.skippedOtherCourseDaysCount > 0) " · ${previewComputed.skippedOtherCourseDaysCount} días ocupados sorteados" else ""),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Ingresá fechas válidas en formato DD-MM-AAAA.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = draftPeriod != null,
+                onClick = {
+                    draftPeriod?.let {
+                        onSave(it.copy(id = "per-${System.currentTimeMillis()}"))
+                    }
+                }
+            ) { Text("Agregar") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancelar") }

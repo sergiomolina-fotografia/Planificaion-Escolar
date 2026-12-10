@@ -32,6 +32,7 @@ import { PeriodPlannerView } from "./components/PeriodPlannerView";
 import { BusinessDayCounterView } from "./components/BusinessDayCounterView";
 import { CalendarImportView } from "./components/CalendarImportView";
 import { AndroidCodeModal } from "./components/AndroidCodeModal";
+import { AddCourseModal } from "./components/AddCourseModal";
 
 type ActiveTab = "widget" | "planner" | "counter" | "calendar";
 
@@ -94,6 +95,7 @@ export default function App() {
   const [widgetMonth, setWidgetMonth] = useState<number>(todayObj.getMonth());
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [showAndroidModal, setShowAndroidModal] = useState<boolean>(false);
+  const [addCourseDate, setAddCourseDate] = useState<string | null>(null);
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -447,6 +449,7 @@ export default function App() {
               selectedDate={selectedDate}
               onSelectDate={setSelectedDate}
               onQuickToggleHoliday={handleQuickToggleHoliday}
+              onQuickAddCourse={(dateStr) => setAddCourseDate(dateStr)}
               onOpenAndroidCode={() => setShowAndroidModal(true)}
               onExportICS={() =>
                 exportToICS(calendarName, events, computedPeriods)
@@ -571,6 +574,19 @@ export default function App() {
         onClose={() => setShowAndroidModal(false)}
         events={events}
         periods={computedPeriods}
+      />
+
+      {/* Quick Add Course Modal from Calendar/Widget */}
+      <AddCourseModal
+        isOpen={Boolean(addCourseDate)}
+        initialDateIso={addCourseDate || selectedDate}
+        existingPeriods={periods}
+        dayMap={dayMap}
+        onClose={() => setAddCourseDate(null)}
+        onSave={(newPeriod) => {
+          setPeriods((prev) => [...prev, newPeriod]);
+          focusMonthOnDate(newPeriod.startDate);
+        }}
       />
     </div>
   );

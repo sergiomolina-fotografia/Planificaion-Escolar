@@ -1,12 +1,13 @@
-import React, { useMemo, useState } from "react";
-import { ArrowRight, Calculator, Plus } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import { ArrowRight, Calculator, Calendar, Plus } from "lucide-react";
 import {
   CATEGORY_LABELS,
   DayMapEntry,
   WEEKDAY_NAMES_FULL,
   countBusinessDaysInRange,
-  formatDisplayDate,
+  formatDdMmYyyy,
   parseDateStr,
+  parseDdMmYyyyToIso,
   scheduleByBusinessDaysCount,
 } from "../utils/calendarMath";
 
@@ -21,6 +22,75 @@ interface BusinessDayCounterViewProps {
   onFocusMonth: (dateStr: string) => void;
 }
 
+interface DdMmYyyyFieldProps {
+  label: string;
+  valueText: string;
+  onChangeText: (val: string) => void;
+  isoValue: string | null;
+}
+
+const DdMmYyyyField: React.FC<DdMmYyyyFieldProps> = ({
+  label,
+  valueText,
+  onChangeText,
+  isoValue,
+}) => {
+  const pickerRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <div>
+      <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
+        {label}
+      </label>
+      <div
+        className={`relative flex h-[42px] items-center rounded-xl border bg-white px-3 dark:bg-slate-950 ${
+          isoValue
+            ? "border-slate-200 dark:border-slate-700"
+            : "border-rose-400 dark:border-rose-700"
+        }`}
+      >
+        <input
+          type="text"
+          inputMode="numeric"
+          placeholder="DD-MM-AAAA"
+          value={valueText}
+          onChange={(e) => onChangeText(e.target.value)}
+          className="w-full bg-transparent font-mono-tabular text-sm text-slate-900 focus:outline-none dark:text-slate-100"
+        />
+        <input
+          ref={pickerRef}
+          type="date"
+          value={isoValue || ""}
+          onChange={(e) => {
+            if (e.target.value) {
+              onChangeText(formatDdMmYyyy(e.target.value));
+            }
+          }}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="pointer-events-none absolute right-2 h-0 w-0 opacity-0"
+        />
+        <button
+          type="button"
+          title="Elegir en calendario"
+          onClick={() => {
+            const el = pickerRef.current;
+            if (!el) return;
+            if (typeof el.showPicker === "function") {
+              el.showPicker();
+            } else {
+              el.click();
+            }
+          }}
+          className="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        >
+          <Calendar className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
   dayMap,
   initialStartDate,
@@ -29,44 +99,79 @@ export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
 }) => {
   const [mode, setMode] = useState<"range" | "target_days">("range");
 
-  // Mode 1: Date Range -> Business Days
-  const [rangeStart, setRangeStart] = useState<string>(initialStartDate);
-  const [rangeEnd, setRangeEnd] = useState<string>("2027-06-30");
+  // Mode 1: Date Range -> Business Days (stored as DD-MM-AAAA text)
+  const [rangeStartText, setRangeStartText] = useState<string>(
+    formatDdMmYyyy(initialStartDate)
+  );
+  const [rangeEndText, setRangeEndText] = useState<string>("30-06-2027");
   const [dailyHours, setDailyHours] = useState<number>(3);
 
   // Mode 2: Start Date + Target Business Days or Hours -> End Date
-  const [calcStart, setCalcStart] = useState<string>(initialStartDate);
+  const [calcStartText, setCalcStartText] = useState<string>(
+    formatDdMmYyyy(initialStartDate)
+  );
   const [targetUnit, setTargetUnit] = useState<"days" | "hours">("hours");
   const [targetDays, setTargetDays] = useState<number>(30);
   const [targetHours, setTargetHours] = useState<number>(90);
   const [calcDailyHours, setCalcDailyHours] = useState<number>(3);
 
-  const rangeStats = useMemo(
-    () => countBusinessDaysInRange(rangeStart, rangeEnd, dayMap, [1, 2, 3, 4, 5]),
-    [rangeStart, rangeEnd, dayMap]
-  );
+  const rangeStartIso = parseDdMmYyyyToIso(rangeStartText);
+  const rangeEndIso = parseDdMmYyyyToIso(rangeEndText);
+  const calcStartIso = parseDdMmYyyyToIso(calcStartText);
+
+  const rangeStats = useMemo(() => {
+    if (!rangeStartIso || !rangeEndIso) {
+      return {
+        businessDays: 0,
+        totalCalendarDays: 0,
+        weekendDays: 0,
+        blockedDaysCount: 0,
+        skippedOtherCourseDaysCount: 0,
+        blockedEventsList: [],
+        classDates: [],
+      };
+    }
+    return countBusinessDaysInRange(
+      rangeStartIso,
+      rangeEndIso,
+      dayMap,
+      [1, 2, 3, 4, 5]
+    );
+  }, [rangeStartIso, rangeEndIso, dayMap]);
 
   const requiredDays =
     targetUnit === "days"
       ? Math.max(1, targetDays)
       : Math.ceil(Math.max(0.5, targetHours) / Math.max(0.5, calcDailyHours));
 
-  const forwardSchedule = useMemo(
-    () =>
-      scheduleByBusinessDaysCount(calcStart, requiredDays, dayMap, [1, 2, 3, 4, 5]),
-    [calcStart, requiredDays, dayMap]
-  );
+  const forwardSchedule = useMemo(() => {
+    if (!calcStartIso) return null;
+    return scheduleByBusinessDaysCount(
+      calcStartIso,
+      requiredDays,
+      dayMap,
+      [1, 2, 3, 4, 5]
+    );
+  }, [calcStartIso, requiredDays, dayMap]);
 
   const effectiveHoursInRange = Number(
     (rangeStats.businessDays * Math.max(0.5, dailyHours)).toFixed(1)
   );
 
-  const forwardTotalHours = Number(
-    (forwardSchedule.classDates.length * Math.max(0.5, calcDailyHours)).toFixed(1)
-  );
+  const forwardTotalHours = forwardSchedule
+    ? Number(
+        (
+          forwardSchedule.classDates.length * Math.max(0.5, calcDailyHours)
+        ).toFixed(1)
+      )
+    : 0;
 
-  const endDateObj = parseDateStr(forwardSchedule.effectiveEndDate);
-  const nextStartObj = parseDateStr(forwardSchedule.nextSuggestedStartDate);
+  const endDateObj = forwardSchedule
+    ? parseDateStr(forwardSchedule.effectiveEndDate)
+    : null;
+  const nextStartObj = forwardSchedule
+    ? parseDateStr(forwardSchedule.nextSuggestedStartDate)
+    : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -77,7 +182,7 @@ export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
             Contador de Días Hábiles y Fechas
           </h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Contá días hábiles de lunes a viernes descontando feriados y recesos, o calculá cuándo termina un cursado según horas diarias.
+            Formato <span className="font-mono-tabular font-semibold">DD-MM-AAAA</span> · Contá días hábiles de lunes a viernes descontando feriados y recesos.
           </p>
         </div>
 
@@ -111,29 +216,19 @@ export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
         <div className="flex flex-col gap-5">
           {/* Controls */}
           <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Fecha de inicio
-              </label>
-              <input
-                type="date"
-                value={rangeStart}
-                onChange={(e) => setRangeStart(e.target.value)}
-                className="h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 font-mono-tabular text-sm dark:border-slate-700 dark:bg-slate-950"
-              />
-            </div>
+            <DdMmYyyyField
+              label="Fecha de inicio (DD-MM-AAAA)"
+              valueText={rangeStartText}
+              onChangeText={setRangeStartText}
+              isoValue={rangeStartIso}
+            />
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Fecha de fin
-              </label>
-              <input
-                type="date"
-                value={rangeEnd}
-                onChange={(e) => setRangeEnd(e.target.value)}
-                className="h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 font-mono-tabular text-sm dark:border-slate-700 dark:bg-slate-950"
-              />
-            </div>
+            <DdMmYyyyField
+              label="Fecha de fin (DD-MM-AAAA)"
+              valueText={rangeEndText}
+              onChangeText={setRangeEndText}
+              isoValue={rangeEndIso}
+            />
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
@@ -155,6 +250,12 @@ export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
               </div>
             </div>
           </div>
+
+          {(!rangeStartIso || !rangeEndIso) && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+              Ingresá fechas válidas en formato DD-MM-AAAA (ejemplo: 01-03-2027).
+            </div>
+          )}
 
           {/* KPI Strip */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -211,18 +312,20 @@ export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
           <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Feriados y días no laborables dentro del rango ({rangeStats.blockedEventsList.length})
+                Feriados y días no laborables dentro del rango (
+                {rangeStats.blockedEventsList.length})
               </h3>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  if (!rangeStartIso) return;
                   onCreatePeriodFromCalculation({
-                    startDate: rangeStart,
+                    startDate: rangeStartIso,
                     dailyHours,
                     totalHours: Math.max(dailyHours, effectiveHoursInRange),
-                  })
-                }
-                disabled={rangeStats.businessDays === 0}
+                  });
+                }}
+                disabled={rangeStats.businessDays === 0 || !rangeStartIso}
                 className="min-h-[38px] flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -243,7 +346,7 @@ export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
                   >
                     <div className="flex items-center gap-3">
                       <span className="font-mono-tabular font-semibold text-slate-800 dark:text-slate-200">
-                        {formatDisplayDate(ev.date)}
+                        {formatDdMmYyyy(ev.date)}
                       </span>
                       <span className="text-slate-700 dark:text-slate-300">
                         {ev.title}
@@ -266,17 +369,12 @@ export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
         /* Mode 2: Forward Projection by Hours or Days */
         <div className="flex flex-col gap-5">
           <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Fecha de inicio del cursado
-              </label>
-              <input
-                type="date"
-                value={calcStart}
-                onChange={(e) => setCalcStart(e.target.value)}
-                className="h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 font-mono-tabular text-sm dark:border-slate-700 dark:bg-slate-950"
-              />
-            </div>
+            <DdMmYyyyField
+              label="Inicio (DD-MM-AAAA)"
+              valueText={calcStartText}
+              onChangeText={setCalcStartText}
+              isoValue={calcStartIso}
+            />
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
@@ -371,66 +469,72 @@ export const BusinessDayCounterView: React.FC<BusinessDayCounterViewProps> = ({
             </div>
           </div>
 
-          {/* Projection Result */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  <Calculator className="h-4 w-4 text-blue-600" />
-                  <span>Resultado proyectado (Lunes a Viernes)</span>
+          {forwardSchedule && endDateObj && nextStartObj ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <Calculator className="h-4 w-4 text-blue-600" />
+                    <span>Resultado proyectado (Lunes a Viernes)</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-baseline gap-3">
+                    <span className="font-mono-tabular text-2xl font-bold text-slate-900 dark:text-slate-100">
+                      Finaliza el {WEEKDAY_NAMES_FULL[endDateObj.getDay()]}{" "}
+                      {formatDdMmYyyy(forwardSchedule.effectiveEndDate)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                    Primer día efectivo de clases:{" "}
+                    <strong className="font-mono-tabular text-slate-900 dark:text-slate-100">
+                      {formatDdMmYyyy(forwardSchedule.effectiveStartDate)}
+                    </strong>{" "}
+                    · {forwardSchedule.classDates.length} días hábiles (
+                    {forwardTotalHours} hs totales) ·{" "}
+                    {forwardSchedule.skippedHolidays.length} feriados sorteados.
+                  </p>
                 </div>
-                <div className="mt-2 flex flex-wrap items-baseline gap-3">
-                  <span className="font-mono-tabular text-2xl font-bold text-slate-900 dark:text-slate-100">
-                    Finaliza el {WEEKDAY_NAMES_FULL[endDateObj.getDay()]}{" "}
-                    {formatDisplayDate(forwardSchedule.effectiveEndDate)}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCreatePeriodFromCalculation({
+                      startDate: forwardSchedule.effectiveStartDate,
+                      dailyHours: calcDailyHours,
+                      totalHours: forwardTotalHours,
+                    })
+                  }
+                  className="min-h-[42px] flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Agregar al planificador</span>
+                </button>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-950">
+                <div className="flex items-center gap-2 text-sm">
+                  <ArrowRight className="h-4 w-4 text-emerald-600" />
+                  <span className="text-slate-600 dark:text-slate-400">
+                    El siguiente cursado puede iniciar el{" "}
+                    <strong className="font-mono-tabular text-slate-900 dark:text-slate-100">
+                      {WEEKDAY_NAMES_FULL[nextStartObj.getDay()]}{" "}
+                      {formatDdMmYyyy(forwardSchedule.nextSuggestedStartDate)}
+                    </strong>
                   </span>
                 </div>
-                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  Primer día efectivo de clases:{" "}
-                  <strong className="font-mono-tabular text-slate-900 dark:text-slate-100">
-                    {formatDisplayDate(forwardSchedule.effectiveStartDate)}
-                  </strong>{" "}
-                  · {forwardSchedule.classDates.length} días hábiles ({forwardTotalHours} hs totales) ·{" "}
-                  {forwardSchedule.skippedHolidays.length} feriados sorteados.
-                </p>
+                <button
+                  type="button"
+                  onClick={() => onFocusMonth(forwardSchedule.effectiveEndDate)}
+                  className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  Ver mes de cierre en el widget
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onCreatePeriodFromCalculation({
-                    startDate: forwardSchedule.effectiveStartDate,
-                    dailyHours: calcDailyHours,
-                    totalHours: forwardTotalHours,
-                  })
-                }
-                className="min-h-[42px] flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Agregar al planificador</span>
-              </button>
             </div>
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-950">
-              <div className="flex items-center gap-2 text-sm">
-                <ArrowRight className="h-4 w-4 text-emerald-600" />
-                <span className="text-slate-600 dark:text-slate-400">
-                  El siguiente cursado puede iniciar el{" "}
-                  <strong className="font-mono-tabular text-slate-900 dark:text-slate-100">
-                    {WEEKDAY_NAMES_FULL[nextStartObj.getDay()]}{" "}
-                    {formatDisplayDate(forwardSchedule.nextSuggestedStartDate)}
-                  </strong>
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onFocusMonth(forwardSchedule.effectiveEndDate)}
-                className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
-              >
-                Ver mes de cierre en el widget
-              </button>
+          ) : (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+              Ingresá una fecha de inicio válida en formato DD-MM-AAAA (ejemplo: 01-03-2027).
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

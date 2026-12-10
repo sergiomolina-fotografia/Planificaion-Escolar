@@ -40,17 +40,30 @@ object CalendarMath {
         "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"
     )
     private val ISO_FMT = DateTimeFormatter.ISO_LOCAL_DATE
+    private val DMY_DASH_FMT = DateTimeFormatter.ofPattern("dd-MM-yyyy")
+    private val DMY_SLASH_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
     fun parseDate(str: String?): LocalDate? {
         if (str.isNullOrBlank()) return null
-        return try {
-            LocalDate.parse(str.trim(), ISO_FMT)
-        } catch (_: Exception) {
-            null
+        val trimmed = str.trim()
+        for (fmt in listOf(ISO_FMT, DMY_DASH_FMT, DMY_SLASH_FMT)) {
+            try {
+                return LocalDate.parse(trimmed, fmt)
+            } catch (_: Exception) {
+                // try next format
+            }
         }
+        return null
     }
 
     fun formatIso(date: LocalDate): String = date.format(ISO_FMT)
+
+    fun formatDdMmYyyy(date: LocalDate): String = date.format(DMY_DASH_FMT)
+
+    fun formatDdMmYyyy(dateStr: String?): String {
+        val d = parseDate(dateStr) ?: return "—"
+        return d.format(DMY_DASH_FMT)
+    }
 
     fun formatDisplay(dateStr: String?): String {
         val d = parseDate(dateStr) ?: return "—"
@@ -85,11 +98,14 @@ object CalendarMath {
     fun isBusinessDay(
         date: LocalDate,
         dayMap: Map<String, DayMapEntry>,
-        allowedWeekdays: Set<Int> = setOf(1, 2, 3, 4, 5)
+        allowedWeekdays: Set<Int> = setOf(1, 2, 3, 4, 5),
+        occupiedDates: Set<String> = emptySet()
     ): Boolean {
         val dow = sundayFirstDayIndex(date)
         if (!allowedWeekdays.contains(dow)) return false
-        val entry = dayMap[formatIso(date)]
+        val iso = formatIso(date)
+        if (occupiedDates.contains(iso)) return false
+        val entry = dayMap[iso]
         return entry == null || !entry.isBlocked
     }
 
@@ -97,13 +113,14 @@ object CalendarMath {
         fromDate: LocalDate,
         dayMap: Map<String, DayMapEntry>,
         allowedWeekdays: Set<Int>,
-        skipBusinessDays: Int = 0
+        skipBusinessDays: Int = 0,
+        occupiedDates: Set<String> = emptySet()
     ): LocalDate {
         var cursor = fromDate
         var skipped = 0
         var guard = 0
         while (guard < 1000) {
-            if (isBusinessDay(cursor, dayMap, allowedWeekdays)) {
+            if (isBusinessDay(cursor, dayMap, allowedWeekdays, occupiedDates)) {
                 if (skipped >= skipBusinessDays) return cursor
                 skipped++
             }
@@ -117,7 +134,8 @@ object CalendarMath {
         startDate: LocalDate,
         endDate: LocalDate,
         dayMap: Map<String, DayMapEntry>,
-        allowedWeekdays: Set<Int> = setOf(1, 2, 3, 4, 5)
+        allowedWeekdays: Set<Int> = setOf(1, 2, 3, 4, 5),
+        occupiedDates: Set<String> = emptySet()
     ): RangeCountStats {
         if (endDate.isBefore(startDate)) {
             return RangeCountStats(0, 0, 0, 0, emptyList(), emptySet())
@@ -145,7 +163,7 @@ object CalendarMath {
                     entry.events.filter { it.blocksClasses }.forEach { ev ->
                         skipped.add(SkippedHoliday(iso, ev.title, ev.category))
                     }
-                } else {
+                } else if (!occupiedDates.contains(iso)) {
                     business++
                     classDates.add(iso)
                 }
@@ -170,10 +188,12 @@ object CalendarMath {
     ): List<ComputedCoursePeriod> {
         val dayMap = buildBlockedDatesMap(events)
         val results = mutableListOf<ComputedCoursePeriod>()
+        val occupiedDates = linkedSetOf<String>()
 
         periods.forEachIndexed { index, period ->
             val allowed = period.allowedWeekdays.toSet().ifEmpty { setOf(1, 2, 3, 4, 5) }
             val dailyHours = max(0.5, period.dailyHours)
+            val collisionSet = if (period.avoidOtherCourses) occupiedDates else emptySet()
 
             var anchorStart = parseDate(period.startDate) ?: LocalDate.now()
             if (period.chainFromPrevious && index > 0) {
@@ -182,7 +202,8 @@ object CalendarMath {
                     fromDate = prevEnd.plusDays(1),
                     dayMap = dayMap,
                     allowedWeekdays = allowed,
-                    skipBusinessDays = max(0, period.gapBusinessDays)
+                    skipBusinessDays = max(0, period.gapBusinessDays),
+                    occupiedDates = collisionSet
                 )
             }
 
@@ -192,6 +213,7 @@ object CalendarMath {
 
                 val classDates = linkedSetOf<String>()
                 val skipped = mutableListOf<SkippedHoliday>()
+                var skippedOtherCourses = 0
                 var cursor = anchorStart
                 var guard = 0
                 while (classDates.size < neededDays && guard < 1800) {
@@ -203,6 +225,8 @@ object CalendarMath {
                             entry.events.filter { it.blocksClasses }.forEach { ev ->
                                 skipped.add(SkippedHoliday(iso, ev.title, ev.category))
                             }
+                        } else if (collisionSet.contains(iso)) {
+                            skippedOtherCourses++
                         } else {
                             classDates.add(iso)
                         }
@@ -211,10 +235,12 @@ object CalendarMath {
                     guard++
                 }
 
+                occupiedDates.addAll(classDates)
+
                 val effStart = classDates.firstOrNull() ?: formatIso(anchorStart)
                 val effEnd = classDates.lastOrNull() ?: formatIso(anchorStart)
                 val endLocal = parseDate(effEnd) ?: anchorStart
-                val nextStart = findNextBusinessDay(endLocal.plusDays(1), dayMap, allowed, 0)
+                val nextStart = findNextBusinessDay(endLocal.plusDays(1), dayMap, allowed, 0, collisionSet)
                 val scheduledHours = ((classDates.size * dailyHours) * 10.0).roundToInt() / 10.0
 
                 results.add(
@@ -225,6 +251,7 @@ object CalendarMath {
                         businessDaysCount = classDates.size,
                         totalHoursScheduled = scheduledHours,
                         skippedHolidays = skipped,
+                        skippedOtherCourseDaysCount = skippedOtherCourses,
                         classDates = classDates,
                         nextSuggestedStartDate = formatIso(nextStart)
                     )
@@ -232,11 +259,13 @@ object CalendarMath {
             } else {
                 val parsedEnd = parseDate(period.fixedEndDate)
                 val safeEnd = if (parsedEnd != null && !parsedEnd.isBefore(anchorStart)) parsedEnd else anchorStart
-                val stats = countBusinessDaysInRange(anchorStart, safeEnd, dayMap, allowed)
+                val stats = countBusinessDaysInRange(anchorStart, safeEnd, dayMap, allowed, collisionSet)
+                occupiedDates.addAll(stats.classDates)
+
                 val effStart = stats.classDates.firstOrNull() ?: formatIso(anchorStart)
                 val effEnd = stats.classDates.lastOrNull() ?: formatIso(safeEnd)
                 val endLocal = parseDate(effEnd) ?: safeEnd
-                val nextStart = findNextBusinessDay(endLocal.plusDays(1), dayMap, allowed, 0)
+                val nextStart = findNextBusinessDay(endLocal.plusDays(1), dayMap, allowed, 0, collisionSet)
                 val scheduledHours = ((stats.businessDays * dailyHours) * 10.0).roundToInt() / 10.0
 
                 results.add(
@@ -247,6 +276,7 @@ object CalendarMath {
                         businessDaysCount = stats.businessDays,
                         totalHoursScheduled = scheduledHours,
                         skippedHolidays = stats.blockedEvents,
+                        skippedOtherCourseDaysCount = 0,
                         classDates = stats.classDates,
                         nextSuggestedStartDate = formatIso(nextStart)
                     )

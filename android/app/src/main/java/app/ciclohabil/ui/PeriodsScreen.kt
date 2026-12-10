@@ -146,7 +146,7 @@ fun PeriodsScreen(
 
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Inicio: ${CalendarMath.formatDisplay(cp.effectiveStartDate)}  →  Fin: ${CalendarMath.formatDisplay(cp.effectiveEndDate)}",
+                            text = "Inicio: ${CalendarMath.formatDdMmYyyy(cp.effectiveStartDate)}  →  Fin: ${CalendarMath.formatDdMmYyyy(cp.effectiveEndDate)}",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -161,8 +161,15 @@ fun PeriodsScreen(
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
+                        if (cp.skippedOtherCourseDaysCount > 0) {
+                            Text(
+                                text = "Días de otras cursadas saltados: ${cp.skippedOtherCourseDaysCount}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Text(
-                            text = "Próximo día hábil disponible: ${CalendarMath.formatDisplay(cp.nextSuggestedStartDate)}",
+                            text = "Próximo día hábil disponible: ${CalendarMath.formatDdMmYyyy(cp.nextSuggestedStartDate)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -192,12 +199,13 @@ private fun PeriodEditorDialog(
     onSave: (CoursePeriod) -> Unit
 ) {
     var name by remember { mutableStateOf(initial.name) }
-    var startDate by remember { mutableStateOf(initial.startDate) }
+    var startDate by remember { mutableStateOf(CalendarMath.formatDdMmYyyy(initial.startDate)) }
     var dailyHours by remember { mutableStateOf(initial.dailyHours.toString()) }
     var targetHours by remember { mutableStateOf(initial.totalTargetHours.toString()) }
-    var fixedEndDate by remember { mutableStateOf(initial.fixedEndDate ?: "") }
+    var fixedEndDate by remember { mutableStateOf(initial.fixedEndDate?.let { CalendarMath.formatDdMmYyyy(it) } ?: "") }
     var mode by remember { mutableStateOf(initial.mode) }
     var chain by remember { mutableStateOf(initial.chainFromPrevious) }
+    var avoidOthers by remember { mutableStateOf(initial.avoidOtherCourses) }
     var gapDays by remember { mutableStateOf(initial.gapBusinessDays.toString()) }
     var color by remember { mutableStateOf(initial.color) }
 
@@ -241,10 +249,14 @@ private fun PeriodEditorDialog(
                     OutlinedTextField(
                         value = startDate,
                         onValueChange = { startDate = it },
-                        label = { Text("Fecha inicio (YYYY-MM-DD)") },
+                        label = { Text("Fecha inicio (DD-MM-AAAA)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = avoidOthers, onCheckedChange = { avoidOthers = it })
+                    Text("Respetar otras cursadas")
                 }
                 OutlinedTextField(
                     value = dailyHours,
@@ -265,7 +277,7 @@ private fun PeriodEditorDialog(
                     OutlinedTextField(
                         value = fixedEndDate,
                         onValueChange = { fixedEndDate = it },
-                        label = { Text("Fecha fin (YYYY-MM-DD)") },
+                        label = { Text("Fecha fin (DD-MM-AAAA)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -288,17 +300,21 @@ private fun PeriodEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val isoStart = CalendarMath.parseDate(startDate)?.let { CalendarMath.formatIso(it) }
+                        ?: CalendarMath.formatIso(LocalDate.now())
+                    val isoEnd = CalendarMath.parseDate(fixedEndDate)?.let { CalendarMath.formatIso(it) }
                     onSave(
                         initial.copy(
                             name = name.ifBlank { "Cursado" },
                             color = color,
                             mode = mode,
-                            startDate = startDate.trim().ifBlank { CalendarMath.formatIso(LocalDate.now()) },
+                            startDate = isoStart,
                             chainFromPrevious = chain,
+                            avoidOtherCourses = avoidOthers,
                             gapBusinessDays = gapDays.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                             dailyHours = dailyHours.toDoubleOrNull()?.coerceAtLeast(0.5) ?: 3.0,
                             totalTargetHours = targetHours.toDoubleOrNull()?.coerceAtLeast(1.0) ?: 90.0,
-                            fixedEndDate = fixedEndDate.trim().takeIf { it.isNotBlank() }
+                            fixedEndDate = isoEnd
                         )
                     )
                 }

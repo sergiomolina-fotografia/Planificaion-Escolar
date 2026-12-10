@@ -36,6 +36,7 @@ export interface CoursePeriod {
   totalTargetHours: number; // e.g. 90 hours total
   fixedEndDate?: string; // Used when mode === 'by_dates'
   allowedWeekdays: number[]; // 0=Dom..6=Sáb, default [1,2,3,4,5]
+  avoidOtherCourses?: boolean; // Skip dates already assigned to other courses
   notes?: string;
 }
 
@@ -45,6 +46,7 @@ export interface ComputedCoursePeriod extends CoursePeriod {
   businessDaysCount: number;
   totalHoursScheduled: number;
   skippedHolidaysCount: number;
+  skippedOtherCourseDaysCount: number;
   skippedHolidays: { date: string; title: string; category: DayEventCategory }[];
   classDates: string[];
   nextSuggestedStartDate: string;

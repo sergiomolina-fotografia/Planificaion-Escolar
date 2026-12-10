@@ -80,6 +80,7 @@ class CalendarRepository(private val context: Context) {
                             totalTargetHours = o.optDouble("totalTargetHours", 90.0),
                             fixedEndDate = o.optString("fixedEndDate").takeIf { it.isNotBlank() && it != "null" },
                             allowedWeekdays = weekdays,
+                            avoidOtherCourses = o.optBoolean("avoidOtherCourses", true),
                             notes = o.optString("notes", "")
                         )
                     )
@@ -106,6 +107,7 @@ class CalendarRepository(private val context: Context) {
                     put("totalTargetHours", p.totalTargetHours)
                     put("fixedEndDate", p.fixedEndDate ?: JSONObject.NULL)
                     put("allowedWeekdays", JSONArray(p.allowedWeekdays))
+                    put("avoidOtherCourses", p.avoidOtherCourses)
                     put("notes", p.notes)
                 })
             }

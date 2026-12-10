@@ -11,9 +11,9 @@ import {
   Moon,
   Palette,
   CalendarPlus,
+  Layers,
 } from "lucide-react";
 import {
-  CalendarEvent,
   ComputedCoursePeriod,
   WidgetSettings,
 } from "../types/calendar";
@@ -25,7 +25,7 @@ import {
   WEEKDAY_HEADERS_SINGLE,
   WEEKDAY_NAMES_FULL,
   buildMonthGridSundayStart,
-  formatDisplayDate,
+  formatDdMmYyyy,
   getTodayStr,
   parseDateStr,
 } from "../utils/calendarMath";
@@ -41,6 +41,7 @@ interface AndroidWidgetPreviewProps {
   selectedDate: string;
   onSelectDate: (dateStr: string) => void;
   onQuickToggleHoliday: (dateStr: string) => void;
+  onQuickAddCourse: (dateStr: string) => void;
   onOpenAndroidCode: () => void;
   onExportICS: () => void;
 }
@@ -56,6 +57,7 @@ export const AndroidWidgetPreview: React.FC<AndroidWidgetPreviewProps> = ({
   selectedDate,
   onSelectDate,
   onQuickToggleHoliday,
+  onQuickAddCourse,
   onOpenAndroidCode,
   onExportICS,
 }) => {
@@ -481,7 +483,7 @@ export const AndroidWidgetPreview: React.FC<AndroidWidgetPreviewProps> = ({
             <div className="text-xs text-slate-500 dark:text-slate-400">
               {WEEKDAY_NAMES_FULL[selectedDateObj.getDay()]} ·{" "}
               <span className="font-mono-tabular">
-                {formatDisplayDate(selectedDate)}
+                {formatDdMmYyyy(selectedDate)}
               </span>
             </div>
             <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -501,8 +503,18 @@ export const AndroidWidgetPreview: React.FC<AndroidWidgetPreviewProps> = ({
               </div>
             ) : null}
           </div>
+        </div>
 
-          {!selectedIsWeekend && (
+        {!selectedIsWeekend && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => onQuickAddCourse(selectedDate)}
+              className="min-h-[36px] flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>Agregar cursada aquí</span>
+            </button>
             <button
               type="button"
               onClick={() => onQuickToggleHoliday(selectedDate)}
@@ -513,8 +525,8 @@ export const AndroidWidgetPreview: React.FC<AndroidWidgetPreviewProps> = ({
                 {selectedEntry?.isBlocked ? "Marcar hábil" : "Marcar feriado"}
               </span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Widget Export & Integration Actions */}

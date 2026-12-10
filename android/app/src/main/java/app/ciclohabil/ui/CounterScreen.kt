@@ -29,8 +29,8 @@ import java.time.LocalDate
 
 @Composable
 fun CounterScreen(events: List<CalendarEvent>) {
-    var startStr by remember { mutableStateOf(CalendarMath.formatIso(LocalDate.now())) }
-    var endStr by remember { mutableStateOf(CalendarMath.formatIso(LocalDate.now().plusDays(45))) }
+    var startStr by remember { mutableStateOf(CalendarMath.formatDdMmYyyy(LocalDate.now())) }
+    var endStr by remember { mutableStateOf(CalendarMath.formatDdMmYyyy(LocalDate.now().plusDays(45))) }
     var dailyHoursStr by remember { mutableStateOf("3") }
 
     val dayMap = remember(events) { CalendarMath.buildBlockedDatesMap(events) }
@@ -57,7 +57,7 @@ fun CounterScreen(events: List<CalendarEvent>) {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Cuenta días hábiles de lunes a viernes entre dos fechas, excluyendo feriados, recesos y fines de semana.",
+            text = "Formato DD-MM-AAAA · Cuenta días hábiles de lunes a viernes entre dos fechas, excluyendo feriados, recesos y fines de semana.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -65,14 +65,16 @@ fun CounterScreen(events: List<CalendarEvent>) {
         OutlinedTextField(
             value = startStr,
             onValueChange = { startStr = it },
-            label = { Text("Desde (YYYY-MM-DD)") },
+            label = { Text("Desde (DD-MM-AAAA)") },
+            placeholder = { Text("ej: 10-12-2026") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = endStr,
             onValueChange = { endStr = it },
-            label = { Text("Hasta (YYYY-MM-DD)") },
+            label = { Text("Hasta (DD-MM-AAAA)") },
+            placeholder = { Text("ej: 24-01-2027") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -120,14 +122,14 @@ fun CounterScreen(events: List<CalendarEvent>) {
                 )
                 stats.blockedEvents.forEach { ev ->
                     Text(
-                        text = "• ${CalendarMath.formatDisplay(ev.date)} — ${ev.title}",
+                        text = "• ${CalendarMath.formatDdMmYyyy(ev.date)} — ${ev.title}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
         } else {
             Text(
-                text = "Ingresa fechas válidas en formato YYYY-MM-DD.",
+                text = "Ingresa fechas válidas en formato DD-MM-AAAA (ej: 10-12-2026).",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall
             )

@@ -101,11 +101,17 @@ fun CicloHabilApp() {
                 0 -> CalendarScreen(
                     calendarName = settings.calendarName,
                     events = events,
+                    periods = periods,
                     computedPeriods = computedPeriods,
                     onAddEvent = { newEv ->
                         val updated = events + newEv
                         events = updated
                         scope.launch { repo.saveEvents(updated) }
+                    },
+                    onAddPeriod = { newPeriod ->
+                        val updated = periods + newPeriod
+                        periods = updated
+                        scope.launch { repo.savePeriods(updated) }
                     }
                 )
                 1 -> PeriodsScreen(

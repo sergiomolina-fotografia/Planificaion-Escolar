@@ -63,6 +63,7 @@ data class CoursePeriod(
     val fixedEndDate: String? = null,
     // 0=Dom, 1=Lun, 2=Mar, 3=Mié, 4=Jue, 5=Vie, 6=Sáb
     val allowedWeekdays: List<Int> = listOf(1, 2, 3, 4, 5),
+    val avoidOtherCourses: Boolean = true,
     val notes: String = ""
 )
 
@@ -79,6 +80,7 @@ data class ComputedCoursePeriod(
     val businessDaysCount: Int,
     val totalHoursScheduled: Double,
     val skippedHolidays: List<SkippedHoliday>,
+    val skippedOtherCourseDaysCount: Int = 0,
     val classDates: Set<String>,
     val nextSuggestedStartDate: String
 )
