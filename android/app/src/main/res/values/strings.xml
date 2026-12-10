@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">CicloHábil</string>
+    <string name="widget_name">Calendario Escolar (Días Hábiles)</string>
+    <string name="widget_description">Calendario escolar centrado en días hábiles de lunes a viernes, comenzando el domingo, con feriados opacados y cambio de mes.</string>
+</resources>
