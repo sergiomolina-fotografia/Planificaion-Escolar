@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
@@ -31,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,8 +72,8 @@ fun ImportSettingsScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var geminiKey by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var backendUrl by remember(settings.backendUrl) { mutableStateOf(settings.backendUrl) }
-    val targetYear = remember(events, computedPeriods) {
-        CalendarExporter.resolveTargetYear(events, computedPeriods)
+    var selectedYear by remember {
+        mutableIntStateOf(CalendarExporter.resolveTargetYear(events, computedPeriods))
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -84,7 +87,7 @@ fun ImportSettingsScreen(
                     CalendarExporter.exportGoogleSheetXlsx(
                         outputStream = out,
                         calendarName = settings.calendarName,
-                        year = targetYear,
+                        year = selectedYear,
                         events = events,
                         computedPeriods = computedPeriods
                     )
@@ -168,6 +171,31 @@ fun ImportSettingsScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Año a imprimir / exportar:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectedYear-- }) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Año anterior")
+                        }
+                        Text(
+                            text = selectedYear.toString(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = { selectedYear++ }) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Año siguiente")
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
@@ -175,7 +203,7 @@ fun ImportSettingsScreen(
                             CalendarExporter.printAnnualSummary(
                                 context = context,
                                 calendarName = settings.calendarName,
-                                year = targetYear,
+                                year = selectedYear,
                                 events = events,
                                 computedPeriods = computedPeriods
                             )
@@ -188,7 +216,7 @@ fun ImportSettingsScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            exportLauncher.launch("CicloHabil_${targetYear}.xlsx")
+                            exportLauncher.launch("CicloHabil_${selectedYear}.xlsx")
                         },
                         modifier = Modifier.weight(1f)
                     ) {
