@@ -15,7 +15,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,7 +43,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.ciclohabil.data.AppSettings
 import app.ciclohabil.data.CalendarEvent
+import app.ciclohabil.data.ComputedCoursePeriod
 import app.ciclohabil.data.WidgetTheme
+import app.ciclohabil.domain.CalendarExporter
 import app.ciclohabil.domain.CalendarImporter
 import app.ciclohabil.domain.CalendarMath
 import app.ciclohabil.domain.ImportResult
@@ -50,6 +54,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ImportSettingsScreen(
     events: List<CalendarEvent>,
+    computedPeriods: List<ComputedCoursePeriod>,
     settings: AppSettings,
     onImportResult: (ImportResult) -> Unit,
     onDeleteEvent: (String) -> Unit,
@@ -64,6 +69,32 @@ fun ImportSettingsScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var geminiKey by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var backendUrl by remember(settings.backendUrl) { mutableStateOf(settings.backendUrl) }
+    val targetYear = remember(events, computedPeriods) {
+        CalendarExporter.resolveTargetYear(events, computedPeriods)
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    CalendarExporter.exportGoogleSheetXlsx(
+                        outputStream = out,
+                        calendarName = settings.calendarName,
+                        year = targetYear,
+                        events = events,
+                        computedPeriods = computedPeriods
+                    )
+                }
+                statusMessage = "Planilla exportada correctamente (formato Google Sheets .xlsx)."
+            } catch (e: Exception) {
+                statusMessage = "Error al exportar: ${e.message}"
+            }
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -98,7 +129,7 @@ fun ImportSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Importar y Ajustes",
+            text = "Ajustes",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -135,18 +166,36 @@ fun ImportSettingsScreen(
                     Text("Seleccionar PDF, Excel (.xlsx) o CSV")
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(Intent.EXTRA_SUBJECT, "plantilla_calendario_escolar.csv")
-                            putExtra(Intent.EXTRA_TEXT, CalendarImporter.buildTemplateCsv())
-                        }
-                        context.startActivity(Intent.createChooser(share, "Compartir plantilla CSV"))
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Compartir / ver plantilla CSV de ejemplo")
+                    OutlinedButton(
+                        onClick = {
+                            CalendarExporter.printAnnualSummary(
+                                context = context,
+                                calendarName = settings.calendarName,
+                                year = targetYear,
+                                events = events,
+                                computedPeriods = computedPeriods
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null)
+                        Spacer(Modifier.padding(3.dp))
+                        Text("Imprimir")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            exportLauncher.launch("CicloHabil_${targetYear}.xlsx")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.TableChart, contentDescription = null)
+                        Spacer(Modifier.padding(3.dp))
+                        Text("Exportar")
+                    }
                 }
 
                 if (isLoading) {

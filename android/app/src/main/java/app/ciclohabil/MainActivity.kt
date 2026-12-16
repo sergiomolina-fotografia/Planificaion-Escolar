@@ -91,7 +91,7 @@ fun CicloHabilApp() {
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
                     icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    label = { Text("Importar") }
+                    label = { Text("Ajustes") }
                 )
             }
         }
@@ -145,6 +145,7 @@ fun CicloHabilApp() {
                 2 -> CounterScreen(events = events)
                 3 -> ImportSettingsScreen(
                     events = events,
+                    computedPeriods = computedPeriods,
                     settings = settings,
                     onImportResult = { res ->
                         if (res.events.isNotEmpty()) {
