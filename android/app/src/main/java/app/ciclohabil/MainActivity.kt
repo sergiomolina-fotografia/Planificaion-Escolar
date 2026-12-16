@@ -103,8 +103,18 @@ fun CicloHabilApp() {
                     events = events,
                     periods = periods,
                     computedPeriods = computedPeriods,
-                    onAddEvent = { newEv ->
-                        val updated = events + newEv
+                    onSaveEvent = { savedEv ->
+                        val exists = events.any { it.id == savedEv.id }
+                        val updated = if (exists) {
+                            events.map { if (it.id == savedEv.id) savedEv else it }
+                        } else {
+                            events + savedEv
+                        }
+                        events = updated
+                        scope.launch { repo.saveEvents(updated) }
+                    },
+                    onDeleteEvent = { id ->
+                        val updated = events.filterNot { it.id == id }
                         events = updated
                         scope.launch { repo.saveEvents(updated) }
                     },

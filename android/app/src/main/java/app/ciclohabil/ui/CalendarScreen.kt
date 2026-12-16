@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -68,12 +71,14 @@ fun CalendarScreen(
     events: List<CalendarEvent>,
     periods: List<CoursePeriod>,
     computedPeriods: List<ComputedCoursePeriod>,
-    onAddEvent: (CalendarEvent) -> Unit,
+    onSaveEvent: (CalendarEvent) -> Unit,
+    onDeleteEvent: (String) -> Unit,
     onAddPeriod: (CoursePeriod) -> Unit
 ) {
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
-    var showAddEventDialog by remember { mutableStateOf(false) }
+    var showEventDialog by remember { mutableStateOf(false) }
+    var editingEvent by remember { mutableStateOf<CalendarEvent?>(null) }
     var showAddCourseDialog by remember { mutableStateOf(false) }
 
     val dayMap = remember(events) { CalendarMath.buildBlockedDatesMap(events) }
@@ -230,11 +235,51 @@ fun CalendarScreen(
                 if (selEntry != null && selEntry.events.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     selEntry.events.forEach { ev ->
-                        Text(
-                            text = "• ${ev.title} (${ev.category.label})",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (ev.blocksClasses) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "• ${ev.title} (${ev.category.label})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (ev.blocksClasses) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (ev.endDate != null && ev.endDate != ev.date) {
+                                    Text(
+                                        text = "  ${CalendarMath.formatDdMmYyyy(ev.date)} → ${CalendarMath.formatDdMmYyyy(ev.endDate)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    editingEvent = ev
+                                    showEventDialog = true
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "Editar feriado o evento",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteEvent(ev.id) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Eliminar feriado o evento",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -274,7 +319,10 @@ fun CalendarScreen(
                         }
                     }
                     TextButton(
-                        onClick = { showAddEventDialog = true },
+                        onClick = {
+                            editingEvent = null
+                            showEventDialog = true
+                        },
                         modifier = if (selWeekend) Modifier.fillMaxWidth() else Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -315,13 +363,25 @@ fun CalendarScreen(
         }
     }
 
-    if (showAddEventDialog) {
-        AddQuickEventDialog(
+    if (showEventDialog) {
+        EventEditorDialog(
             initialDateIso = CalendarMath.formatIso(selectedDate),
-            onDismiss = { showAddEventDialog = false },
+            existingEvent = editingEvent,
+            onDismiss = {
+                showEventDialog = false
+                editingEvent = null
+            },
             onSave = { ev ->
-                onAddEvent(ev)
-                showAddEventDialog = false
+                onSaveEvent(ev)
+                showEventDialog = false
+                editingEvent = null
+            },
+            onDelete = editingEvent?.let { existing ->
+                {
+                    onDeleteEvent(existing.id)
+                    showEventDialog = false
+                    editingEvent = null
+                }
             }
         )
     }
@@ -403,21 +463,45 @@ private fun DayCell(
 }
 
 @Composable
-private fun AddQuickEventDialog(
+private fun EventEditorDialog(
     initialDateIso: String,
+    existingEvent: CalendarEvent?,
     onDismiss: () -> Unit,
-    onSave: (CalendarEvent) -> Unit
+    onSave: (CalendarEvent) -> Unit,
+    onDelete: (() -> Unit)? = null
 ) {
-    var title by remember { mutableStateOf("") }
-    var endDate by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(DayEventCategory.FERIADO) }
-    var blocksClasses by remember { mutableStateOf(true) }
+    var title by remember(existingEvent) { mutableStateOf(existingEvent?.title ?: "") }
+    var startDate by remember(existingEvent, initialDateIso) {
+        mutableStateOf(CalendarMath.formatDdMmYyyy(existingEvent?.date ?: initialDateIso))
+    }
+    var endDate by remember(existingEvent) {
+        mutableStateOf(existingEvent?.endDate?.let { CalendarMath.formatDdMmYyyy(it) } ?: "")
+    }
+    var category by remember(existingEvent) {
+        mutableStateOf(existingEvent?.category ?: DayEventCategory.FERIADO)
+    }
+    var blocksClasses by remember(existingEvent) {
+        mutableStateOf(existingEvent?.blocksClasses ?: true)
+    }
+
+    val parsedStart = CalendarMath.parseDate(startDate)
+    val parsedEnd = if (endDate.isBlank()) null else CalendarMath.parseDate(endDate)
+    val endDateValid = endDate.isBlank() || parsedEnd != null
+    val canSave = title.isNotBlank() && parsedStart != null && endDateValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Agregar evento (${CalendarMath.formatDdMmYyyy(initialDateIso)})") },
+        title = {
+            Text(
+                if (existingEvent != null) "Editar feriado / receso"
+                else "Agregar feriado / evento"
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -426,21 +510,32 @@ private fun AddQuickEventDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
+                    value = startDate,
+                    onValueChange = { startDate = it },
+                    label = { Text("Fecha inicio (DD-MM-AAAA)") },
+                    placeholder = { Text("ej: 12-07-2027") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
                     value = endDate,
                     onValueChange = { endDate = it },
                     label = { Text("Fecha fin opcional (DD-MM-AAAA)") },
+                    placeholder = { Text("Dejar vacío si es un solo día") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(DayEventCategory.FERIADO, DayEventCategory.RECESO, DayEventCategory.JORNADA).forEach { cat ->
+                    DayEventCategory.entries.forEach { cat ->
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },
-                            label = { Text(cat.label.substringBefore(" ")) }
+                            label = { Text(cat.label) }
                         )
                     }
                 }
@@ -448,18 +543,27 @@ private fun AddQuickEventDialog(
                     Checkbox(checked = blocksClasses, onCheckedChange = { blocksClasses = it })
                     Text("Suspende días hábiles de clase")
                 }
+                if (parsedStart == null || !endDateValid) {
+                    Text(
+                        text = "Ingresá fechas válidas en formato DD-MM-AAAA.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
+                enabled = canSave,
                 onClick = {
-                    if (title.isNotBlank()) {
-                        val parsedEnd = CalendarMath.parseDate(endDate)?.let { CalendarMath.formatIso(it) }
+                    if (parsedStart != null) {
+                        val startIso = CalendarMath.formatIso(parsedStart)
+                        val endIso = parsedEnd?.let { CalendarMath.formatIso(it) }
                         onSave(
                             CalendarEvent(
-                                id = "ev-${System.currentTimeMillis()}",
-                                date = initialDateIso,
-                                endDate = parsedEnd,
+                                id = existingEvent?.id ?: "ev-${System.currentTimeMillis()}",
+                                date = startIso,
+                                endDate = endIso,
                                 title = title.trim(),
                                 category = category,
                                 blocksClasses = blocksClasses
@@ -470,7 +574,14 @@ private fun AddQuickEventDialog(
             ) { Text("Guardar") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) {
+                        Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancelar") }
+            }
         }
     )
 }
